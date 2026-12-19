@@ -28,7 +28,6 @@ Object.assign(process.env, {
   API_RATE_LIMIT_PER_MINUTE: '100',
   FREE_UNLOCK_ENABLED: 'false',
   JWT_PRIVATE_KEY: '',
-  INVITE_ONLY: 'false',
   NOTIFY_URL: '',
   PAYMENTS_ENABLED: 'true',
   MIDTRANS_SERVER_KEY: SERVER_KEY,
