@@ -82,8 +82,10 @@ export function coupleStatus(input: {
 
 /**
  * Bumped whenever something a published card shows may have changed: any admin
- * testimonial mutation, or an account deletion. The public endpoint's cache keys on it, so
- * a change is visible on the next request rather than after the cache's TTL.
+ * testimonial mutation, an account deletion, or a profile edit (name, place, picture). The
+ * public endpoint's cache keys on it, so a change is visible on the next request rather
+ * than after the cache's TTL — on this instance. It's in-process, so other instances catch
+ * up only when their `CACHE_TTL_MS` runs out.
  */
 let revision = 0
 
