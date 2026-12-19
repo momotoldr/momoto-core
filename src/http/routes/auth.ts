@@ -278,15 +278,6 @@ authRouter.post(
     if (!authLimiter.allow(rateLimitKey(ip)))
       return void limited(res, 'auth.register.ratelimited', ip)
 
-    // Closed beta: accounts are seeded by an operator, never self-served. Hiding the
-    // frontend's /register route is not enough on its own — this endpoint is reachable
-    // directly, so the door has to be shut here.
-    if (env.inviteOnly) {
-      logger.info('auth.register.closed', { ipPrefix: ipPrefix(ip) })
-      res.status(403).json({ error: 'registration_closed' })
-      return
-    }
-
     const username = String(req.body?.username ?? '')
       .trim()
       .toLowerCase()
@@ -485,16 +476,6 @@ authRouter.post(
         res.status(409).json({ error: 'google_email_in_use' })
         return
       }
-      // Closed beta: Google may still *authenticate* an account that already exists —
-      // anyone already linked keeps their way in — but it may no longer *create* one.
-      // Without this, `/auth/register` being shut means nothing: this route is the other
-      // way to mint an account, and it is just as reachable from outside the browser.
-      if (!byEmail && env.inviteOnly) {
-        logger.info('auth.google.closed', { ipPrefix: ipPrefix(ip) })
-        res.status(403).json({ error: 'registration_closed' })
-        return
-      }
-
       // Google is the one source we take an address from without mailing our own
       // link: `exchangeGoogleCode` rejects any token whose `email_verified` isn't
       // true, so the mailbox was proven before it reached us. Stamping
