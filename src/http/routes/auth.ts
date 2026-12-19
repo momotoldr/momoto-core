@@ -37,6 +37,7 @@ import { ipPrefix } from '../../lib/ipPrefix.js'
 import { parseLocation } from '../../lib/locations.js'
 import { logger } from '../../lib/logger.js'
 import { RateLimiter } from '../../lib/rateLimiter.js'
+import { markTestimonialsChanged } from '../../lib/testimonials.js'
 import { sendPasswordChanged } from '../../notifications/client.js'
 import { normalizeLang } from '../../notifications/lang.js'
 import {
@@ -918,6 +919,8 @@ authRouter.patch(
       data,
       include: { partner: true },
     })
+    // A name or place may be on a published testimonial card.
+    if (Object.keys(data).length > 0) markTestimonialsChanged()
     res.json({ user: serializeUser(user, await pendingEmailFor(user.id)) })
   }),
 )
@@ -972,6 +975,8 @@ async function commitAvatarKey(userId: string, key: string) {
       include: { partner: true },
     }),
   ])
+  // The picture may be on a published testimonial card.
+  markTestimonialsChanged()
   // Best-effort, and only after the row is committed: a leftover object costs storage,
   // while deleting one the row still points at costs the user their picture.
   if (previous?.avatarKey) await deleteImages('avatar', [previous.avatarKey])
@@ -1067,6 +1072,8 @@ authRouter.post(
         }),
       ])
       user = updated
+      // A card only shows a CDN picture, so this one drops the old picture from it.
+      markTestimonialsChanged()
       if (previous?.avatarKey) await deleteImages('avatar', [previous.avatarKey])
     }
 
@@ -1219,6 +1226,7 @@ authRouter.delete(
         include: { partner: true },
       }),
     ])
+    markTestimonialsChanged()
     // Rows go with the transaction; the object in the bucket doesn't — drop it here
     // or removing a picture just hides it. Best-effort, as ever.
     if (previous?.avatarKey) await deleteImages('avatar', [previous.avatarKey])

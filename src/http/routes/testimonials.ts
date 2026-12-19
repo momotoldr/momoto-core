@@ -107,12 +107,14 @@ async function loadPublished(): Promise<PublicTestimonial[]> {
 }
 
 /**
- * How long a snapshot stands when nothing has changed. Admin changes and account deletions
- * don't wait for it — they bump `testimonialsRevision`, and a snapshot from an older
- * revision is never served. What this TTL bounds is the one thing that doesn't bump it: a
- * profile edit (a new name, picture or city) showing on a card.
+ * How long a snapshot stands when nothing has changed. Admin changes, account deletions
+ * and profile edits (a new name, picture or city) don't wait for it — they bump
+ * `testimonialsRevision`, and a snapshot from an older revision is never served. But the
+ * revision lives in this process's memory, so the bump only reaches the instance that
+ * handled the change. What this TTL bounds is how long every other instance keeps
+ * serving the old card.
  */
-const CACHE_TTL_MS = 10 * 60_000
+const CACHE_TTL_MS = 60_000
 
 let cached: { at: number; revision: number; items: PublicTestimonial[] } | null = null
 
@@ -165,7 +167,7 @@ testimonialsRouter.get(
       res.json({ items: await currentItems() })
     } catch (err) {
       // Only a snapshot from the current revision may stand in: it still matches what's
-      // published (at worst a profile edit behind). Unlike the stats counters, an older one
+      // published (at worst another instance's profile edit behind). Unlike the stats counters, an older one
       // is never served — it might include a card since unpublished — so the landing page
       // drops the section on a 503 instead.
       logger.error('testimonials.query.failed', { err: String(err) })
