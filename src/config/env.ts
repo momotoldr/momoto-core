@@ -47,18 +47,6 @@ export interface Env {
    */
   googleClientSecret: string | null
   cookieSecure: boolean
-  /**
-   * Closed-beta switch: `true` refuses self-service signup, so the only accounts that
-   * exist are the ones an operator seeded (the seeding script was retired 2026-09-19 —
-   * no further accounts are created until release; recover it from git history if needed).
-   *
-   * Covers **both** ways in: `POST /auth/register` answers 403 outright, and
-   * `POST /auth/google` will still authenticate an identity it already knows but
-   * refuses to create a new account for one it doesn't. Shutting only the first would
-   * accomplish nothing — the second mints accounts just as readily, and both are
-   * reachable without a browser.
-   */
-  inviteOnly: boolean
   // ── Transactional email ──
   /**
    * Where `momoto-notify` lives. Null when unconfigured, which is not an error: the
@@ -576,7 +564,6 @@ export const env: Env = {
   cookieSecure: process.env.COOKIE_SECURE
     ? process.env.COOKIE_SECURE.trim() === 'true'
     : process.env.NODE_ENV === 'production',
-  inviteOnly: process.env.INVITE_ONLY?.trim() === 'true',
   notify: parseNotify(),
   appBaseUrl: parseAppBaseUrl(corsOrigins),
   emailVerifyTtlHours: positiveInt(
