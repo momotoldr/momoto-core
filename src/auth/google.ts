@@ -61,7 +61,8 @@ export async function exchangeGoogleCode(
   redirectUri: string,
   codeVerifier: string,
 ): Promise<GoogleIdentity> {
-  if (!client || !env.googleClientSecret) {
+  // Switched off reads the same as unconfigured: the FE already says "not available".
+  if (!env.googleAuthEnabled || !client || !env.googleClientSecret) {
     throw new Error('google_not_configured')
   }
   // Same reason as below: the library's own error prose must not become our code.

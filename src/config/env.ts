@@ -46,6 +46,13 @@ export interface Env {
    * an ID token, which needs no secret, is still accepted either way.
    */
   googleClientSecret: string | null
+  /**
+   * Kill switch for Google sign-in (`GOOGLE_AUTH_ENABLED`). On unless set to `false`, so
+   * an environment that already has the client id + secret keeps working without a new
+   * variable. Off, `POST /auth/google` answers 503 `google_not_configured` — the
+   * enforcement half; the FE's `VITE_GOOGLE_AUTH_ENABLED` only hides the button.
+   */
+  googleAuthEnabled: boolean
   cookieSecure: boolean
   // ── Transactional email ──
   /**
@@ -559,6 +566,7 @@ export const env: Env = {
   jwtRefreshTtlSeconds: positiveInt('JWT_REFRESH_TTL', process.env.JWT_REFRESH_TTL, 604_800),
   googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || null,
+  googleAuthEnabled: process.env.GOOGLE_AUTH_ENABLED?.trim() !== 'false',
   // On in production unless explicitly turned off, so a missing variable can't send the
   // refresh token over plain HTTP.
   cookieSecure: process.env.COOKIE_SECURE
