@@ -153,7 +153,7 @@ src/
   config/env.ts            validated env loader — refuses to boot on bad config
   db/client.ts             Prisma client
   http/app.ts              Express app (helmet, CORS, routers)
-  http/middleware/         requireAuth · requireAdmin · errorHandler
+  http/middleware/         requireAuth · requireAdmin · requestLog · errorHandler
   http/routes/             auth · strips · payments · avatars · partner · feedback ·
                            testimonials · stats · locations · admin
   lib/                     email · logger · rateLimiter · inviteCode · locations · testimonials

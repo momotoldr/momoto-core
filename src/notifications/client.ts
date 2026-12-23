@@ -1,5 +1,6 @@
 import { env } from '../config/env.js'
 import { logger } from '../lib/logger.js'
+import type { OpsAlert } from '../lib/opsAlerts.js'
 
 /**
  * Client for `momoto-notify`, the service that owns every outbound email.
@@ -52,6 +53,7 @@ type Payload =
       type: 'inactive_warning'
       data: { username: string; deleteOn: string; daysLeft: number; signInUrl: string }
     }
+  | { type: 'ops_alert'; data: OpsAlert & { service: string; environment: string } }
 
 /** How long to wait on the service before giving up. It only has to accept, not send. */
 const TIMEOUT_MS = 5_000
@@ -277,6 +279,14 @@ export function sendInactiveWarning(
       daysLeft: warning.daysLeft,
       signInUrl: `${env.appBaseUrl}/login`,
     },
+  })
+}
+
+/** Tells the team something needs a person now (lib/opsAlerts.ts). Always in English. */
+export function sendOpsAlert(to: string, alert: OpsAlert): Promise<boolean> {
+  return notify(to, 'en', {
+    type: 'ops_alert',
+    data: { ...alert, service: 'momoto-core', environment: env.environmentName },
   })
 }
 

@@ -7,6 +7,7 @@ import { env } from '../config/env.js'
 import { prisma } from '../db/client.js'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js'
 import { globalRateLimit } from './middleware/globalRateLimit.js'
+import { requestLog } from './middleware/requestLog.js'
 import { responseEnvelope } from './middleware/responseEnvelope.js'
 import { adminRouter } from './routes/admin.js'
 import { adminMfaRouter } from './routes/adminMfa.js'
@@ -98,6 +99,9 @@ export function createApp(): Express {
   // After CORS so a browser can read the 429, before parsing so a flood isn't parsed, and
   // after the health routes so a monitor is never throttled.
   app.use(globalRateLimit)
+  // After the health routes, which would drown everything else, and after the global limit,
+  // which writes its own line per address per minute so a flood can't flood the logs too.
+  app.use(requestLog)
   app.use(express.json({ limit: '64kb' }))
   app.use(cookieParser())
 

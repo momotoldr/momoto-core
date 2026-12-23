@@ -61,6 +61,10 @@ export interface Env {
    * needs neither a mailbox nor a second process running.
    */
   notify: NotifyConfig | null
+  /** Who gets the urgent alerts (lib/opsAlerts.ts). Null turns them off. */
+  opsAlertEmail: string | null
+  /** "production" or "staging", so an alert says which one is on fire. Set by Railway. */
+  environmentName: string
   /**
    * Public origin of the **frontend**, used to build the links we mail.
    *
@@ -501,6 +505,16 @@ function parseNotify(): NotifyConfig | null {
   return { url, apiKey }
 }
 
+/** Checked at boot: a typo here would only show up as silence, on the day it matters. */
+function parseOpsAlertEmail(): string | null {
+  const email = process.env.OPS_ALERT_EMAIL?.trim()
+  if (!email) return null
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('Invalid OPS_ALERT_EMAIL: it must be a single email address.')
+  }
+  return email
+}
+
 /**
  * The origin every emailed link is built from.
  *
@@ -573,6 +587,8 @@ export const env: Env = {
     ? process.env.COOKIE_SECURE.trim() === 'true'
     : process.env.NODE_ENV === 'production',
   notify: parseNotify(),
+  opsAlertEmail: parseOpsAlertEmail(),
+  environmentName: process.env.RAILWAY_ENVIRONMENT_NAME?.trim() || 'local',
   appBaseUrl: parseAppBaseUrl(corsOrigins),
   emailVerifyTtlHours: positiveInt(
     'EMAIL_VERIFY_TTL_HOURS',

@@ -367,7 +367,7 @@ async function storeThumbnail(bytes: Buffer, supplied: Buffer | null): Promise<s
     await putImage('public', key, thumbnail, THUMBNAIL_MIME)
     return key
   } catch (error) {
-    logger.warn('thumbnail.upload.failed', { message: (error as Error).message })
+    logger.warn('thumbnail.upload.failed', { err: (error as Error).message })
     return null
   }
 }
@@ -1016,7 +1016,7 @@ async function promoteThumbnail(
       await promoteObject(incoming, 'public', key, THUMBNAIL_MIME)
       return key
     } catch (error) {
-      logger.warn('thumbnail.promote.failed', { message: (error as Error).message })
+      logger.warn('thumbnail.promote.failed', { err: (error as Error).message })
     }
   }
   return storeThumbnail(watermarked, null)
