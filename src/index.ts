@@ -25,15 +25,8 @@ import { sweepRemoveLimits, sweepStripLimits, sweepUnlockLimits } from './http/r
 import { sweepGlobalRateLimit } from './http/middleware/globalRateLimit.js'
 import { sweepAdminAudit } from './lib/adminAudit.js'
 import { sweepInactiveAccounts } from './lib/inactiveAccounts.js'
-import { logger, setLogListener } from './lib/logger.js'
-import { createAlerter } from './lib/opsAlerts.js'
+import { logger } from './lib/logger.js'
 import { sweepResolvedSupportTickets } from './lib/supportRetention.js'
-import { sendOpsAlert } from './notifications/client.js'
-
-// Email the team about the few log events that can't wait for someone to look.
-const { opsAlertEmail } = env
-const alerts = opsAlertEmail ? createAlerter((alert) => sendOpsAlert(opsAlertEmail, alert)) : null
-if (alerts) setLogListener(alerts.onLog)
 
 // Rooms, Socket.io and TURN credentials are served by momoto-realtime, not here.
 const app = createApp()
@@ -101,7 +94,6 @@ httpServer.listen(env.port, () => {
     // silent no-op that still reports success to the caller, which is the one failure
     // here that otherwise looks exactly like everything working.
     notify: env.notify ? env.notify.url : 'NOT CONFIGURED — mail is logged, not sent',
-    alerts: alerts ? 'on' : 'OFF — OPS_ALERT_EMAIL is not set',
     accessTokens: env.jwtKeyPair ? 'ES256' : 'HS256',
     // The base every emailed link is built from. Wrong value = links that 404 or
     // point at the admin console; it falls back to the first CORS origin.
@@ -112,9 +104,7 @@ httpServer.listen(env.port, () => {
 function shutdown(signal: string, exitCode = 0): void {
   logger.info('server.shutdown', { signal })
   httpServer.close(() => {
-    void Promise.allSettled([prisma.$disconnect(), alerts?.settled()]).then(() =>
-      process.exit(exitCode),
-    )
+    void prisma.$disconnect().finally(() => process.exit(exitCode))
   })
 }
 

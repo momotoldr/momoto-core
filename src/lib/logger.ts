@@ -10,15 +10,6 @@ type Level = 'info' | 'warn' | 'error'
 /** `ts`, `level` and `event` are the logger's own: passing one would overwrite it. */
 export type LogMeta = Record<string, unknown> & { ts?: never; level?: never; event?: never }
 
-type LogListener = (event: string, meta: LogMeta) => void
-
-let listener: LogListener | null = null
-
-/** Hear every warning and error (`lib/opsAlerts.ts`). */
-export function setLogListener(next: LogListener | null): void {
-  listener = next
-}
-
 function emit(level: Level, event: string, meta?: LogMeta): void {
   const line = JSON.stringify({
     ts: new Date().toISOString(),
@@ -30,7 +21,6 @@ function emit(level: Level, event: string, meta?: LogMeta): void {
   if (level === 'error') console.error(line)
   else if (level === 'warn') console.warn(line)
   else console.log(line)
-  if (level !== 'info') listener?.(event, meta ?? {})
 }
 
 export const logger = {
