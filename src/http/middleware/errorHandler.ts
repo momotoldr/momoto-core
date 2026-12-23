@@ -3,6 +3,7 @@ import type { ErrorRequestHandler, RequestHandler } from 'express'
 
 import { PasswordHashBusyError } from '../../auth/passwordHashBusyError.js'
 import { logger } from '../../lib/logger.js'
+import { routePattern } from './requestLog.js'
 
 /** Unmatched route — answer with the same JSON error shape as everything else. */
 export const notFoundHandler: RequestHandler = (_req, res) => {
@@ -49,7 +50,11 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
   }
 
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
-    logger.warn('http.prisma_error', { path: req.path, code: err.code })
+    logger.warn('http.prisma_error', {
+      requestId: req.requestId,
+      path: req.path,
+      code: err.code,
+    })
     // P2002 unique violation, P2025 record-not-found: both are races against a
     // concurrent request rather than server faults.
     if (err.code === 'P2002') {
@@ -63,6 +68,8 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
   }
 
   logger.error('http.unhandled_error', {
+    requestId: req.requestId,
+    route: routePattern(req),
     path: req.path,
     method: req.method,
     err: err instanceof Error ? err.message : String(err),
