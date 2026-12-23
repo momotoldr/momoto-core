@@ -62,7 +62,7 @@ export async function makeThumbnail(bytes: Buffer): Promise<Buffer | null> {
       .webp({ quality: WEBP_QUALITY })
       .toBuffer()
   } catch (error) {
-    logger.warn('thumbnail.failed', { message: (error as Error).message })
+    logger.warn('thumbnail.failed', { err: (error as Error).message })
     return null
   }
 }

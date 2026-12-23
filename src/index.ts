@@ -101,10 +101,10 @@ httpServer.listen(env.port, () => {
   })
 })
 
-function shutdown(signal: string): void {
+function shutdown(signal: string, exitCode = 0): void {
   logger.info('server.shutdown', { signal })
   httpServer.close(() => {
-    void prisma.$disconnect().finally(() => process.exit(0))
+    void prisma.$disconnect().finally(() => process.exit(exitCode))
   })
 }
 
@@ -125,9 +125,10 @@ process.on('unhandledRejection', (reason) => {
 
 // An uncaught exception is different: the process may be in an undefined state, so
 // we log and let the platform restart us rather than serve from a corrupt process.
+// Exit 1, because Railway's default policy only restarts a service that failed.
 process.on('uncaughtException', (err) => {
   logger.error('process.uncaught_exception', { err: err.message, stack: err.stack })
-  shutdown('uncaughtException')
+  shutdown('uncaughtException', 1)
   // Don't wait forever on in-flight connections to drain.
   setTimeout(() => process.exit(1), 5_000).unref()
 })
