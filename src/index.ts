@@ -25,8 +25,15 @@ import { sweepRemoveLimits, sweepStripLimits, sweepUnlockLimits } from './http/r
 import { sweepGlobalRateLimit } from './http/middleware/globalRateLimit.js'
 import { sweepAdminAudit } from './lib/adminAudit.js'
 import { sweepInactiveAccounts } from './lib/inactiveAccounts.js'
-import { logger } from './lib/logger.js'
+import { logger, setLogListener } from './lib/logger.js'
+import { createAlerter } from './lib/opsAlerts.js'
 import { sweepResolvedSupportTickets } from './lib/supportRetention.js'
+import { sendOpsAlert } from './notifications/client.js'
+
+// Email the team about the few log events that can't wait for someone to look.
+const { opsAlertEmail } = env
+const alerts = opsAlertEmail ? createAlerter((alert) => sendOpsAlert(opsAlertEmail, alert)) : null
+if (alerts) setLogListener(alerts.onLog)
 
 // Rooms, Socket.io and TURN credentials are served by momoto-realtime, not here.
 const app = createApp()
@@ -94,6 +101,7 @@ httpServer.listen(env.port, () => {
     // silent no-op that still reports success to the caller, which is the one failure
     // here that otherwise looks exactly like everything working.
     notify: env.notify ? env.notify.url : 'NOT CONFIGURED — mail is logged, not sent',
+    alerts: alerts ? 'on' : 'OFF — OPS_ALERT_EMAIL is not set',
     accessTokens: env.jwtKeyPair ? 'ES256' : 'HS256',
     // The base every emailed link is built from. Wrong value = links that 404 or
     // point at the admin console; it falls back to the first CORS origin.
@@ -101,10 +109,12 @@ httpServer.listen(env.port, () => {
   })
 })
 
-function shutdown(signal: string): void {
+function shutdown(signal: string, exitCode = 0): void {
   logger.info('server.shutdown', { signal })
   httpServer.close(() => {
-    void prisma.$disconnect().finally(() => process.exit(0))
+    void Promise.allSettled([prisma.$disconnect(), alerts?.settled()]).then(() =>
+      process.exit(exitCode),
+    )
   })
 }
 
@@ -125,9 +135,10 @@ process.on('unhandledRejection', (reason) => {
 
 // An uncaught exception is different: the process may be in an undefined state, so
 // we log and let the platform restart us rather than serve from a corrupt process.
+// Exit 1, because Railway's default policy only restarts a service that failed.
 process.on('uncaughtException', (err) => {
   logger.error('process.uncaught_exception', { err: err.message, stack: err.stack })
-  shutdown('uncaughtException')
+  shutdown('uncaughtException', 1)
   // Don't wait forever on in-flight connections to drain.
   setTimeout(() => process.exit(1), 5_000).unref()
 })
