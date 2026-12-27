@@ -14,6 +14,7 @@ import { createApp } from './http/app.js'
 import { sweepAdminLimits } from './http/routes/admin.js'
 import { sweepAdminMfaLimits } from './http/routes/adminMfa.js'
 import { sweepAuthLimits } from './http/routes/auth.js'
+import { sweepBannersLimits } from './http/routes/banners.js'
 import { sweepFeedbackLimits } from './http/routes/feedback.js'
 import { sweepLocationsLimits } from './http/routes/locations.js'
 import { sweepPartnerInvites, sweepPartnerLimits } from './http/routes/partner.js'
@@ -22,6 +23,7 @@ import { sweepScrapbookLimits } from './http/routes/scrapbooks.js'
 import { sweepStatsLimits } from './http/routes/stats.js'
 import { sweepTestimonialsLimits } from './http/routes/testimonials.js'
 import { sweepRemoveLimits, sweepStripLimits, sweepUnlockLimits } from './http/routes/strips.js'
+import { sweepStripTemplatesLimits } from './http/routes/stripTemplates.js'
 import { sweepGlobalRateLimit } from './http/middleware/globalRateLimit.js'
 import { sweepAdminAudit } from './lib/adminAudit.js'
 import { sweepInactiveAccounts } from './lib/inactiveAccounts.js'
@@ -41,6 +43,8 @@ const sweeper = setInterval(() => {
     sweepStatsLimits()
     sweepTestimonialsLimits()
     sweepStripLimits()
+    sweepStripTemplatesLimits()
+    sweepBannersLimits()
     sweepUnlockLimits()
     sweepRemoveLimits()
     sweepScrapbookLimits()

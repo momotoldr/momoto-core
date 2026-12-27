@@ -40,7 +40,7 @@ import { logger } from '../lib/logger.js'
  * what it does until `R2_AVATAR_BUCKET` is set — so this names the *role*, and env.ts
  * decides which actual bucket each role lands on.
  */
-export type Bucket = 'public' | 'private' | 'avatar' | 'scrapbook'
+export type Bucket = 'public' | 'private' | 'avatar' | 'scrapbook' | 'media'
 
 const client: S3Client | null = env.r2
   ? new S3Client({
@@ -85,6 +85,9 @@ export const storageEnabled = client !== null
 /** True when R2 is configured *and* scrapbooks have their bucket (`R2_SCRAPBOOK_BUCKET`). */
 export const scrapbookStorageEnabled = client !== null && !!env.r2?.scrapbookBucket
 
+/** True when R2 is configured *and* uploaded templates and banners have their bucket. */
+export const mediaStorageEnabled = client !== null && !!env.r2?.media
+
 /** Resolve a role to the bucket it lives in and the origin it's served from. */
 function bucketConfig(bucket: Bucket): { name: string; publicBaseUrl: string | null } {
   const r2 = env.r2
@@ -103,6 +106,10 @@ function bucketConfig(bucket: Bucket): { name: string; publicBaseUrl: string | n
       // `scrapbookStorageEnabled` first; reaching here without it is a programming error.
       if (!r2.scrapbookBucket) throw new Error('R2_SCRAPBOOK_BUCKET is not configured')
       return { name: r2.scrapbookBucket, publicBaseUrl: null }
+    case 'media':
+      // Callers check `mediaStorageEnabled` first, as for scrapbooks.
+      if (!r2.media) throw new Error('R2_MEDIA_BUCKET is not configured')
+      return { name: r2.media.bucket, publicBaseUrl: r2.media.publicBaseUrl }
   }
 }
 
@@ -150,6 +157,16 @@ export function scrapbookKey(kind: 'pdf' | 'cover', coverType: string = 'image/w
   return kind === 'pdf'
     ? `pdfs/${crypto.randomUUID()}.pdf`
     : `covers/${crypto.randomUUID()}.${IMAGE_EXTENSIONS[coverType] ?? 'webp'}`
+}
+
+/** A storage key for one uploaded strip template's art or picker thumbnail. Always WebP. */
+export function templateKey(kind: 'art' | 'thumbnail'): string {
+  return `${kind === 'art' ? 'art' : 'thumbs'}/${crypto.randomUUID()}.webp`
+}
+
+/** A storage key for one landing banner image. Always WebP. */
+export function bannerKey(): string {
+  return `banners/${crypto.randomUUID()}.webp`
 }
 
 /** Extension for each format `sniffImageType` accepts. Shared by strips and avatars. */

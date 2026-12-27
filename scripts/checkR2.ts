@@ -134,6 +134,34 @@ async function checkPublicUrl(bucket: Bucket, key: string, variable: string): Pr
 }
 
 /**
+ * Whether the booth may `fetch` from a public bucket. Runs after `checkPublicUrl`, which
+ * fetched the same object without an `Origin`: if Cloudflare cached that response, one with
+ * the header missing is what a browser would now get, and this catches it.
+ */
+async function checkPublicCors(bucket: Bucket, key: string, name: string): Promise<void> {
+  const url = publicUrl(bucket, key)
+  if (!url) return
+  const origin = env.appBaseUrl
+  try {
+    const response = await fetch(url, { headers: { Origin: origin } })
+    await response.arrayBuffer()
+    const allowed = response.headers.get('access-control-allow-origin')
+    if (allowed === origin || allowed === '*') {
+      pass(`CORS allows ${origin}`)
+    } else {
+      fail(
+        `CORS for ${origin}`,
+        allowed ? `allows "${allowed}" instead` : 'no Access-Control-Allow-Origin header',
+        `Allow GET and HEAD from ${origin} in the CORS policy of "${name}". If it already is, ` +
+          'Cloudflare cached a copy without the header: add a response-header rule for the domain.',
+      )
+    }
+  } catch (error) {
+    fail('CORS', (error as Error).message)
+  }
+}
+
+/**
  * Fetch the private probe through a presigned URL, the way the gallery's download does.
  *
  * Proves two things an S3 round trip can't: that this endpoint accepts our signatures
@@ -322,6 +350,7 @@ async function main(): Promise<void> {
   console.log(`    printBucket     ${r2.printBucket}  (private)`)
   console.log(`    avatarBucket    ${r2.avatarBucket}  (public)`)
   console.log(`    scrapbookBucket ${r2.scrapbookBucket ?? '(not set)'}  (private)`)
+  console.log(`    mediaBucket     ${r2.media ? `${r2.media.bucket}  (public)` : '(not set)'}`)
   console.log(
     `    publicBaseUrl   ${r2.publicBaseUrl ?? '(not set — images proxy through the API)'}`,
   )
@@ -337,6 +366,8 @@ async function main(): Promise<void> {
   const scrapbookKey = r2.scrapbookBucket
     ? await roundTrip('scrapbook', `scrapbook bucket "${r2.scrapbookBucket}"`)
     : null
+
+  const mediaProbe = r2.media ? await roundTrip('media', `media bucket "${r2.media.bucket}"`) : null
 
   console.log('\n  Public access')
   if (!r2.publicBaseUrl) {
@@ -390,6 +421,14 @@ async function main(): Promise<void> {
     console.log('        has its own rule deleting `incoming/` after 1 day.')
   }
 
+  console.log('\n  Media bucket')
+  if (!r2.media) {
+    warn('R2_MEDIA_BUCKET is not set — templates and banners cannot be uploaded in the portal.')
+  } else if (mediaProbe) {
+    await checkPublicUrl('media', mediaProbe, 'R2_MEDIA_PUBLIC_BASE_URL')
+    await checkPublicCors('media', mediaProbe, r2.media.bucket)
+  }
+
   console.log('\n  Thumbnails')
   const thumbnail = await makeThumbnail(PROBE)
   if (thumbnail) pass('sharp can render a WebP preview', `${thumbnail.length} bytes`)
@@ -401,6 +440,7 @@ async function main(): Promise<void> {
     privateKey ? deleteImages('private', [privateKey]) : Promise.resolve(),
     avatarKey ? deleteImages('avatar', [avatarKey]) : Promise.resolve(),
     scrapbookKey ? deleteImages('scrapbook', [scrapbookKey]) : Promise.resolve(),
+    mediaProbe ? deleteImages('media', [mediaProbe]) : Promise.resolve(),
     ...uploadProbes.map(([bucket, keys]) => deleteImages(bucket, keys)),
   ])
 

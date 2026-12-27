@@ -7,10 +7,12 @@
  * no `passwordHash`, no `tokenHash`, no strip/avatar image bytes. Everything here
  * operates on already-`select`ed shapes, so the bytes are never even loaded.
  */
+import type { Banner, StripTemplate } from '@prisma/client'
+
 import { inactivitySchedule, type InactivitySchedule } from '../../lib/inactiveAccounts.js'
 import { placeLabel } from '../../lib/locations.js'
 import { coupleStatus, isEligibleFeedback } from '../../lib/testimonials.js'
-import { publicUrl } from '../../storage/objectStore.js'
+import { mediaStorageEnabled, publicUrl } from '../../storage/objectStore.js'
 
 /** Resolve the picture to show for a user — mirrors `avatarFor` in `auth/serialize.ts`. */
 function avatarFor(u: {
@@ -325,6 +327,64 @@ export function serializeAdminTestimonial(t: AdminTestimonialInput) {
     }),
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),
+  }
+}
+
+// ── Strip templates ───────────────────────────────────────────────────────────
+
+/** An uploaded strip template for the console, drafts included. */
+export function serializeAdminStripTemplate(t: StripTemplate) {
+  return {
+    id: t.id,
+    nameEn: t.nameEn,
+    nameId: t.nameId,
+    layout: t.layout,
+    category: t.category,
+    width: t.width,
+    height: t.height,
+    slots: t.slots,
+    footer:
+      t.footerY !== null && t.footerColor !== null ? { y: t.footerY, color: t.footerColor } : null,
+    // Null when the bucket's settings were removed after it was uploaded.
+    artUrl: mediaStorageEnabled ? publicUrl('media', t.artKey) : null,
+    thumbUrl: mediaStorageEnabled ? publicUrl('media', t.thumbKey) : null,
+    sortOrder: t.sortOrder,
+    published: t.publishedAt !== null,
+    publishedAt: t.publishedAt?.toISOString() ?? null,
+    /** Only a template that was never published can be deleted. */
+    deletable: t.firstPublishedAt === null,
+    startsAt: t.startsAt?.toISOString() ?? null,
+    endsAt: t.endsAt?.toISOString() ?? null,
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
+  }
+}
+
+// ── Landing banners ───────────────────────────────────────────────────────────
+
+/** An uploaded landing banner for the console, drafts included. */
+export function serializeAdminBanner(b: Banner) {
+  const url = (key: string | null) => (key && mediaStorageEnabled ? publicUrl('media', key) : null)
+  return {
+    id: b.id,
+    altEn: b.altEn,
+    altId: b.altId,
+    destination: b.destination,
+    sameArt: b.sameArt,
+    /** By upload name; null until uploaded. English art is kept even while `sameArt` hides it. */
+    images: {
+      'id-wide': url(b.idWideKey),
+      'id-phone': url(b.idPhoneKey),
+      'en-wide': url(b.enWideKey),
+      'en-phone': url(b.enPhoneKey),
+    },
+    sortOrder: b.sortOrder,
+    published: b.publishedAt !== null,
+    publishedAt: b.publishedAt?.toISOString() ?? null,
+    startsAt: b.startsAt?.toISOString() ?? null,
+    endsAt: b.endsAt?.toISOString() ?? null,
+    createdAt: b.createdAt.toISOString(),
+    updatedAt: b.updatedAt.toISOString(),
   }
 }
 
