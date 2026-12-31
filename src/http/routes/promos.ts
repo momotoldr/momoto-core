@@ -2,8 +2,13 @@ import { Router } from 'express'
 
 import { env } from '../../config/env.js'
 import { prisma } from '../../db/client.js'
-import { BUNDLE_STRIPS } from '../../promos/pricing.js'
-import { currentBundlePrice, PARTNER_BOGO, partnerPromoEarning } from '../../promos/promos.js'
+import { BUNDLE_STRIPS, PACK_STRIPS } from '../../promos/pricing.js'
+import {
+  currentBundlePrice,
+  currentPackPrice,
+  PARTNER_BOGO,
+  partnerPromoEarning,
+} from '../../promos/promos.js'
 import { asyncRoute } from '../asyncRoute.js'
 import { optionalAuth } from '../middleware/requireAuth.js'
 
@@ -24,7 +29,7 @@ type PartnerState = 'available' | 'ready' | 'used' | 'unavailable'
  * profile card and the cart. Guests get the offers without a `state`; a signed-in caller
  * gets where they stand with the partner promo too.
  *
- * `enabled` is the core flag (and, for the bundle, its price and end date). The FE shows
+ * `enabled` is the core flag (and, for the bundle and the pack, its price and end date). The FE shows
  * a promo only when this and its own UI flag are both on. Prices are only for display:
  * checkout prices every order itself.
  */
@@ -35,6 +40,7 @@ promosRouter.get(
     const userId = req.userId
     const now = new Date()
     const bundlePrice = currentBundlePrice(now)
+    const packPrice = currentPackPrice(now)
 
     const partner: {
       enabled: boolean
@@ -60,6 +66,15 @@ promosRouter.get(
           : env.scrapbookPriceIdr + BUNDLE_STRIPS * env.stripPrintPriceIdr,
     }
 
+    // Any 3 unpaid strips in one checkout, for one price.
+    const pack = {
+      enabled: packPrice !== null,
+      endsAt: env.packEndsAt?.toISOString() ?? null,
+      strips: PACK_STRIPS,
+      price: packPrice,
+      listPrice: PACK_STRIPS * env.stripPrintPriceIdr,
+    }
+
     if (userId) {
       if (partner.enabled) {
         const grant = await prisma.promoGrant.findUnique({
@@ -78,6 +93,6 @@ promosRouter.get(
 
     // Per account and changes with every purchase: never cache it anywhere shared.
     res.setHeader('Cache-Control', 'private, no-store')
-    res.json({ partner, bundle })
+    res.json({ partner, bundle, pack })
   }),
 )

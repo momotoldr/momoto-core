@@ -10,6 +10,9 @@ import type { ChargeItem } from '../payments/midtrans.js'
  */
 export const BUNDLE_STRIPS = 3
 
+/** Strips in one strip pack — the "3" in "3 strips only Rp 27,000". Fixed for the same reason. */
+export const PACK_STRIPS = 3
+
 /**
  * A bundle's price at `percent` off its list price: one scrapbook + `BUNDLE_STRIPS`
  * strips. Rounded to the whole rupiah — IDR has no minor unit — and never below 1.
@@ -58,6 +61,8 @@ export interface OrderPricingInput {
   scrapbookPrice: number
   /** One scrapbook + `BUNDLE_STRIPS` strips. Null while Promo B is off (flag, price, end). */
   bundlePrice: number | null
+  /** `PACK_STRIPS` strips. Null (or absent) while Promo C is off (flag, price, end). */
+  packPrice?: number | null
   /** The chosen payment method's admin fee. Null (or absent) when none applies yet. */
   adminFee?: AdminFeeRule | null
 }
@@ -69,6 +74,8 @@ export interface OrderPricing {
   bogo: boolean
   /** How many scrapbook bundles the order was priced with. */
   bundles: number
+  /** How many strip packs the order was priced with. */
+  packs: number
   /** The admin fee line's amount, in whole rupiah; 0 when there is none. */
   adminFee: number
 }
@@ -79,13 +86,17 @@ export interface OrderPricing {
  *
  * **Bundles first** (user, 2026-10-27): each finished scrapbook in the order takes
  * `BUNDLE_STRIPS` of its unpaid strips — any of them, not the ones inside the book — and
- * the set is one line at the bundle price. **Then buy 1 get 1** on the strips left over,
- * which needs two: a reward is never spent on strips a bundle already discounted.
- * Whatever remains is list price.
+ * the set is one line at the bundle price. **Then strip packs** (user, 2026-12-31): every
+ * `PACK_STRIPS` strips left over are one line at the pack price. **Then buy 1 get 1** on
+ * what's left after both, which needs two: a reward is never spent on strips another promo
+ * already discounted. Whatever remains is list price.
+ *
+ * So 3 strips cost a reward holder the pack price rather than the slightly lower buy 1 get
+ * 1 total, on purpose: the reward is once per account, and stays whole for a later order.
  *
  * Every promo here only ever lowers the total, so applying one is never worse for the
- * buyer than list price — which is why nothing is opt-in. A bundle priced at or above
- * what its parts cost is ignored rather than charged.
+ * buyer than list price — which is why nothing is opt-in. A bundle or pack priced at or
+ * above what its parts cost is ignored rather than charged.
  */
 export function priceOrder(input: OrderPricingInput): OrderPricing {
   const bundlePays =
@@ -94,7 +105,13 @@ export function priceOrder(input: OrderPricingInput): OrderPricing {
   const bundles = bundlePays
     ? Math.max(0, Math.min(input.scrapbooks, Math.floor(input.strips / BUNDLE_STRIPS)))
     : 0
-  const looseStrips = input.strips - bundles * BUNDLE_STRIPS
+  const unbundled = input.strips - bundles * BUNDLE_STRIPS
+  const packPrice = input.packPrice ?? null
+  const packs =
+    packPrice !== null && packPrice < PACK_STRIPS * input.stripPrice
+      ? Math.floor(unbundled / PACK_STRIPS)
+      : 0
+  const looseStrips = unbundled - packs * PACK_STRIPS
   const bogo = input.bogo && looseStrips >= 2
   const items: ChargeItem[] = [
     {
@@ -103,6 +120,12 @@ export function priceOrder(input: OrderPricingInput): OrderPricing {
       name: `Momoto scrapbook + ${BUNDLE_STRIPS} strips (bundle)`,
       price: input.bundlePrice ?? 0,
       quantity: bundles,
+    },
+    {
+      id: 'strip-pack',
+      name: `Momoto strips - pack of ${PACK_STRIPS}`,
+      price: packPrice ?? 0,
+      quantity: packs,
     },
     {
       id: 'strip-bogo',
@@ -132,7 +155,7 @@ export function priceOrder(input: OrderPricingInput): OrderPricing {
     price: adminFee,
     quantity: adminFee > 0 ? 1 : 0,
   })
-  return { items, bogo, bundles, adminFee }
+  return { items, bogo, bundles, packs, adminFee }
 }
 
 /**
