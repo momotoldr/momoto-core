@@ -8,6 +8,7 @@ import { enabledPaymentMethods, type PaymentMethod } from '../payments/midtrans.
 import {
   adminFeeFor,
   bundlePriceFor,
+  PACK_STRIPS,
   partnerPromoEarners,
   priceOrder,
   type OrderPricing,
@@ -91,6 +92,20 @@ export function currentBundlePrice(now: Date = new Date()): number | null {
   return bundlePriceFor(env.bundleDiscountPercent, env.scrapbookPriceIdr, env.stripPrintPriceIdr)
 }
 
+// ── Promo C: strip pack ──────────────────────────────────────────────────────
+
+/**
+ * The strip pack's price right now — any 3 unpaid strips in one checkout for
+ * `PACK_PRICE_IDR` (New Year 2027, user 2026-12-31) — or null while Promo C is off, past
+ * its end date, or priced at or above 3 strips at list price: an offer that saves nothing
+ * is never applied, so it must not be advertised either.
+ */
+export function currentPackPrice(now: Date = new Date()): number | null {
+  if (!env.packPromoEnabled || env.packPriceIdr === null) return null
+  if (env.packEndsAt && now >= env.packEndsAt) return null
+  return env.packPriceIdr < PACK_STRIPS * env.stripPrintPriceIdr ? env.packPriceIdr : null
+}
+
 // ── Checkout and settlement ──────────────────────────────────────────────────
 
 /**
@@ -98,7 +113,7 @@ export function currentBundlePrice(now: Date = new Date()): number | null {
  * admin fee (none while no method is chosen yet). Server-side and never from the client,
  * like every price here. Run twice per checkout — before the Midtrans call and again
  * under the scrapbook locks before recording — and the two must agree (`sameQuote`). A
- * bundle needs nothing but the counts; the reward is the only thing read from the
+ * bundle or pack needs nothing but the counts; the reward is the only thing read from the
  * database.
  */
 export async function quoteOrder(
@@ -116,6 +131,7 @@ export async function quoteOrder(
     stripPrice: env.stripPrintPriceIdr,
     scrapbookPrice: env.scrapbookPriceIdr ?? 0,
     bundlePrice: currentBundlePrice(),
+    packPrice: currentPackPrice(),
     adminFee: method ? env.adminFees[method] : null,
   })
 }
@@ -134,14 +150,14 @@ export function adminFeesFor(subtotal: number): Partial<Record<PaymentMethod, nu
 /** Whether two quotes for the same order charge the same thing. */
 export function sameQuote(a: OrderPricing, b: OrderPricing): boolean {
   return (
-    JSON.stringify([a.items, a.bogo, a.bundles, a.adminFee]) ===
-    JSON.stringify([b.items, b.bogo, b.bundles, b.adminFee])
+    JSON.stringify([a.items, a.bogo, a.bundles, a.packs, a.adminFee]) ===
+    JSON.stringify([b.items, b.bogo, b.bundles, b.packs, b.adminFee])
   )
 }
 
 /**
  * Spend the partner reward a settling payment was priced with, inside the webhook's
- * settlement transaction. (A bundle spends nothing: it's a price, not a balance.)
+ * settlement transaction. (A bundle or pack spends nothing: it's a price, not a balance.)
  *
  * Never refuses — the money is already in. One live payment per buyer means nothing else
  * could have spent the reward in between, so a miss means something unexpected happened;
