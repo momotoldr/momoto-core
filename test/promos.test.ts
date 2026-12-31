@@ -116,6 +116,64 @@ describe('priceOrder', () => {
   })
 })
 
+describe('strip pack', () => {
+  // The live prices of 2026-12-31: strip 12,900, scrapbook 24,900, bundle 47,700.
+  const live = { stripPrice: 12_900, scrapbookPrice: 24_900, bundlePrice: 47_700 }
+  const pack = { ...live, packPrice: 27_000 }
+
+  it('prices 3 strips at Rp 27,000', () => {
+    assert.equal(total({ ...pack, strips: 3 }), 27_000)
+    assert.deepEqual(lines({ ...pack, strips: 3 }), { 'strip-pack': 1 })
+    assert.equal(priceOrder(order({ ...pack, strips: 3 })).packs, 1)
+  })
+
+  it('leaves 1 and 2 strips at list price', () => {
+    assert.equal(total({ ...pack, strips: 1 }), 12_900)
+    assert.equal(total({ ...pack, strips: 2 }), 25_800)
+  })
+
+  it('charges strips past the pack at list price, and repeats every 3', () => {
+    assert.equal(total({ ...pack, strips: 4 }), 27_000 + 12_900)
+    assert.equal(total({ ...pack, strips: 6 }), 54_000)
+  })
+
+  it('lets a scrapbook bundle take its strips first', () => {
+    assert.deepEqual(lines({ ...pack, strips: 3, scrapbooks: 1 }), { 'scrapbook-bundle': 1 })
+    assert.deepEqual(lines({ ...pack, strips: 6, scrapbooks: 1 }), {
+      'scrapbook-bundle': 1,
+      'strip-pack': 1,
+    })
+  })
+
+  it('keeps the partner reward unspent on 3 or 4 strips', () => {
+    for (const strips of [3, 4]) {
+      const pricing = priceOrder(order({ ...pack, strips, bogo: true }))
+      assert.equal(pricing.bogo, false)
+      assert.equal(pricing.packs, 1)
+    }
+  })
+
+  it('still gives buy 1 get 1 on 2 strips, and on the 2 left after a pack', () => {
+    assert.equal(total({ ...pack, strips: 2, bogo: true }), 12_900)
+    assert.equal(total({ ...pack, strips: 5, bogo: true }), 27_000 + 12_900)
+  })
+
+  it('is ignored while off, or priced at or above 3 strips', () => {
+    assert.equal(total({ ...live, strips: 3 }), 38_700)
+    assert.equal(total({ ...live, strips: 3, packPrice: null }), 38_700)
+    assert.equal(priceOrder(order({ ...live, strips: 3, packPrice: 38_700 })).packs, 0)
+  })
+
+  it('never charges more than list price', () => {
+    for (const strips of [0, 1, 2, 3, 4, 5, 6, 7])
+      for (const scrapbooks of [0, 1, 2])
+        for (const bogo of [false, true])
+          assert.ok(
+            total({ ...pack, strips, scrapbooks, bogo }) <= strips * 12_900 + scrapbooks * 24_900,
+          )
+  })
+})
+
 describe('admin fee', () => {
   const QRIS = { flat: 0, basisPoints: 70 } // 0.7%
 

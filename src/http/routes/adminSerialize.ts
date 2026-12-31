@@ -126,6 +126,8 @@ export interface AdminPaymentInput {
   bogo: boolean
   /** How many scrapbook bundles (one scrapbook + 3 strips) priced it. */
   bundles: number
+  /** How many strip packs (3 strips for one price) priced it. */
+  packs: number
   /** The payment method's admin fee, already inside `grossAmount`; 0 for none. */
   adminFee: number
   _count: { strips: number; scrapbooks: number }
@@ -146,6 +148,7 @@ export function serializeAdminPayment(p: AdminPaymentInput) {
     // The promos that priced it, as tags beside the items (docs/PLAN-promos.md §7).
     bogo: p.bogo,
     bundled: p.bundles,
+    packs: p.packs,
     adminFee: p.adminFee,
     user: p.user ? serializeUserSummary(p.user) : null,
     createdAt: p.createdAt.toISOString(),

@@ -84,6 +84,7 @@ function serializePayment(payment: {
   expiresAt: Date | null
   bogo: boolean
   bundles: number
+  packs: number
   adminFee: number
   strips: { id: string }[]
   scrapbooks: { id: string }[]
@@ -110,6 +111,7 @@ function serializePayment(payment: {
     // The promos it was priced with (docs/PLAN-promos.md), for the modal's summary.
     bogo: payment.bogo,
     bundled: payment.bundles,
+    packs: payment.packs,
     // Already inside `grossAmount`; the modal names it under the total.
     adminFee: payment.adminFee,
   }
@@ -126,6 +128,7 @@ const PAYMENT_SELECT = {
   expiresAt: true,
   bogo: true,
   bundles: true,
+  packs: true,
   adminFee: true,
   strips: { select: { id: true } },
   scrapbooks: { select: { id: true } },
@@ -159,8 +162,8 @@ function findLivePayment(
  *
  * The amount is `strips × STRIP_PRINT_PRICE_IDR + scrapbooks × SCRAPBOOK_PRICE_IDR` with
  * the soft-launch promos applied (`quoteOrder`, docs/PLAN-promos.md): one scrapbook + 3 of
- * the order's unpaid strips at the bundle price, then two strips for one on an unused
- * partner reward. The method's admin fee (`ADMIN_FEE_<METHOD>`) goes on top as its own
+ * the order's unpaid strips at the bundle price, then every 3 strips left at the pack
+ * price, then two strips for one on an unused partner reward. The method's admin fee (`ADMIN_FEE_<METHOD>`) goes on top as its own
  * line, on the discounted amount.
  * Computed here and never trusted from the client, and sent to Midtrans as one line per
  * kind. The promos are applied, not requested — each only lowers a line. Returns the artifacts our own checkout modal renders — a QR image, a wallet
@@ -341,6 +344,7 @@ paymentsRouter.post(
           lang: normalizeLang(body.lang),
           bogo: quote.bogo,
           bundles: quote.bundles,
+          packs: quote.packs,
           adminFee: quote.adminFee,
           strips: { connect: stripIds.map((id) => ({ id })) },
           scrapbooks: { connect: scrapbookIds.map((id) => ({ id })) },
@@ -373,6 +377,7 @@ paymentsRouter.post(
       adminFee: quote.adminFee,
       bogo: quote.bogo,
       bundles: quote.bundles,
+      packs: quote.packs,
     })
     res.status(201).json(serializePayment(recorded.payment))
   }),
@@ -420,7 +425,7 @@ async function refuseScrapbooks(
  * Display only, and nothing is written: ids aren't checked for ownership or state here
  * (that's `/charge`'s job) — the price depends only on how many of each there are and on
  * the caller's partner reward. Body `{ stripIds?, scrapbookIds? }`. Answers
- * `{ grossAmount, listAmount, bogo, bundles, methods, adminFees }`; amounts are null when
+ * `{ grossAmount, listAmount, bogo, bundles, packs, methods, adminFees }`; amounts are null when
  * a scrapbook is in it and its list price isn't set.
  *
  * No method is chosen yet, so `grossAmount` is the items alone and `adminFees` says what
@@ -460,6 +465,7 @@ paymentsRouter.post(
         : null,
       bogo: quote.bogo,
       bundles: quote.bundles,
+      packs: quote.packs,
       methods: enabledPaymentMethods(),
       adminFees: priced ? adminFeesFor(subtotal) : null,
     })
@@ -642,6 +648,7 @@ async function applyMidtransStatus(
       scrapbooks: scrapbookIds.length,
       bogo: payment.bogo,
       bundles: payment.bundles,
+      packs: payment.packs,
     })
 
     // Verified addresses only, as with the password mail: an operator-typed address
@@ -659,6 +666,7 @@ async function applyMidtransStatus(
         // Each bundle is one of these books with 3 of these strips; which ones doesn't
         // matter, they're all priced alike.
         bundled: payment.bundles,
+        packs: payment.packs,
         adminFee: payment.adminFee,
       })
     }
@@ -964,6 +972,7 @@ paymentsRouter.get(
           paidAt: true,
           bogo: true,
           bundles: true,
+          packs: true,
           // The ids, not a count: the client already holds every strip it owns, so it
           // renders the row's thumbnails from its own store rather than us re-deriving
           // storage URLs here. Deleting a strip drops the join row, so this is "what
@@ -997,6 +1006,7 @@ paymentsRouter.get(
         paidAt: row.paidAt?.toISOString() ?? null,
         bogo: row.bogo,
         bundled: row.bundles,
+        packs: row.packs,
       })),
       // Never null: `_sum` is null when nothing matched, which is a zero total here.
       spent: settled._sum.grossAmount ?? 0,
