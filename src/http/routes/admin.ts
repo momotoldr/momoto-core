@@ -1,10 +1,19 @@
 import { Prisma } from '@prisma/client'
-import { type Response, Router } from 'express'
+import express, { type Response, Router } from 'express'
 
 import { hashPassword } from '../../auth/passwords.js'
 import { env } from '../../config/env.js'
 import { prisma } from '../../db/client.js'
 import { auditAdminRequest } from '../../lib/adminAudit.js'
+import {
+  BANNER_IMAGE_MAX_BYTES,
+  BANNER_SLOTS,
+  MAX_PUBLISHED_BANNERS,
+  bannerBlockers,
+  bannerFiles,
+  isBannerSlot,
+  readBannerEdit,
+} from '../../lib/banners.js'
 import { clientIp, rateLimitKey } from '../../lib/clientIp.js'
 import { isValidEmail } from '../../lib/email.js'
 import {
@@ -17,6 +26,17 @@ import {
 import { deleteAccount } from '../../lib/deleteAccount.js'
 import { logger } from '../../lib/logger.js'
 import { RateLimiter } from '../../lib/rateLimiter.js'
+import { inPlaceWhere, takesPlace } from '../../lib/seasonalList.js'
+import {
+  MAX_PUBLISHED_TEMPLATES,
+  TEMPLATE_ART_WIDTH,
+  TEMPLATE_UPLOAD_MAX_BYTES,
+  publishBlockers,
+  readTemplateEdit,
+  splitTemplateUpload,
+  templateLayout,
+  thumbnailMatches,
+} from '../../lib/stripTemplates.js'
 import {
   MAX_PUBLISHED_TESTIMONIALS,
   MAX_TESTIMONIAL_QUOTE,
@@ -35,18 +55,30 @@ import {
   refundTransaction,
 } from '../../payments/midtrans.js'
 import { PARTNER_BOGO } from '../../promos/promos.js'
+import {
+  bannerKey,
+  deleteImages,
+  mediaStorageEnabled,
+  putImage,
+  templateKey,
+} from '../../storage/objectStore.js'
 import { asyncRoute } from '../asyncRoute.js'
+import { readImageSize, sniffImageType } from '../imageType.js'
 import { requireAdmin, requireAdminSession } from '../middleware/requireAdmin.js'
 import { requireAuth } from '../middleware/requireAuth.js'
 import {
+  serializeAdminBanner,
   serializeAdminFeedback,
   serializeAdminPayment,
   serializeAdminStrip,
+  serializeAdminStripTemplate,
   serializeAdminSupportTicket,
   serializeAdminTestimonial,
   serializeAdminUser,
   serializeUserSummary,
 } from './adminSerialize.js'
+import { bannerList } from './banners.js'
+import { stripTemplateList } from './stripTemplates.js'
 
 /** Session modes the app records — the single list every mode filter reads. */
 const SESSION_MODES = new Set(['solo', 'date', 'group'])
@@ -1638,6 +1670,395 @@ adminRouter.delete(
     }
     logger.info('admin.testimonial.deleted', { by: req.userId, testimonialId: req.params.id })
     markTestimonialsChanged()
+    res.status(204).end()
+  }),
+)
+
+// ── GET /admin/strip-templates ─── uploaded templates, drafts included, newest first ──
+// Paged like the testimonials: a curated list, so no time range, and the count the cap is
+// measured by comes with the first page only.
+
+adminRouter.get(
+  '/strip-templates',
+  listRoute(async (query, res) => {
+    const { limit, cursor } = parseListQuery(query, { unbounded: true })
+    const [rows, published] = await Promise.all([
+      prisma.stripTemplate.findMany({
+        where: afterCursor(cursor),
+        orderBy: newestFirst,
+        take: limit + 1,
+      }),
+      cursor ? null : prisma.stripTemplate.count({ where: inPlaceWhere(new Date()) }),
+    ])
+    const { rows: items, nextCursor } = keysetPage(rows, limit)
+    res.json({
+      items: items.map(serializeAdminStripTemplate),
+      nextCursor,
+      limit,
+      ...(published !== null ? { published, maxPublished: MAX_PUBLISHED_TEMPLATES } : {}),
+    })
+  }),
+)
+
+adminRouter.get(
+  '/strip-templates/:id',
+  asyncRoute(async (req, res) => {
+    const item = await prisma.stripTemplate.findUnique({ where: { id: req.params.id } })
+    if (!item) {
+      res.status(404).json({ error: 'not_found' })
+      return
+    }
+    res.json({ item: serializeAdminStripTemplate(item) })
+  }),
+)
+
+// ── POST /admin/strip-templates ─── store converted art as a draft ───────────────────
+// The body is `splitTemplateUpload`'s. The portal has already turned the SVG into WebP; this
+// only reads the image headers, never pixels, so an upload costs next to no memory.
+adminRouter.post(
+  '/strip-templates',
+  express.raw({ type: 'application/octet-stream', limit: TEMPLATE_UPLOAD_MAX_BYTES }),
+  asyncRoute(async (req, res) => {
+    if (!mediaStorageEnabled) {
+      res.status(503).json({ error: 'storage_unavailable' })
+      return
+    }
+    const upload = Buffer.isBuffer(req.body) ? splitTemplateUpload(req.body) : null
+    if (!upload) {
+      res.status(400).json({ error: 'invalid_upload' })
+      return
+    }
+    const { art, thumbnail } = upload
+    if ([art, thumbnail].some((bytes) => sniffImageType(bytes) !== 'image/webp')) {
+      res.status(400).json({ error: 'unsupported_type' })
+      return
+    }
+    const [artSize, thumbSize] = await Promise.all([readImageSize(art), readImageSize(thumbnail)])
+    if (!artSize || !thumbSize) {
+      res.status(400).json({ error: 'unsupported_type' })
+      return
+    }
+    const layout = templateLayout(artSize)
+    if (!layout) {
+      res.status(400).json({ error: 'unsupported_shape' })
+      return
+    }
+    if (artSize.width !== TEMPLATE_ART_WIDTH || !thumbnailMatches(artSize, thumbSize)) {
+      res.status(400).json({ error: 'invalid_size' })
+      return
+    }
+
+    const artKey = templateKey('art')
+    const thumbKey = templateKey('thumbnail')
+    let item
+    try {
+      await Promise.all([
+        putImage('media', artKey, art, 'image/webp'),
+        putImage('media', thumbKey, thumbnail, 'image/webp'),
+      ])
+      item = await prisma.stripTemplate.create({
+        data: { layout, width: artSize.width, height: artSize.height, artKey, thumbKey },
+      })
+    } catch (error) {
+      await deleteImages('media', [artKey, thumbKey])
+      throw error
+    }
+    logger.info('admin.stripTemplate.created', { by: req.userId, templateId: item.id, layout })
+    res.status(201).json({ item: serializeAdminStripTemplate(item) })
+  }),
+)
+
+// ── PATCH /admin/strip-templates/:id ─── edit, publish, unpublish ────────────────────
+// The art itself is never editable: new art is a new template.
+adminRouter.patch(
+  '/strip-templates/:id',
+  asyncRoute(async (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const publish = body.published
+    if (publish !== undefined && typeof publish !== 'boolean') {
+      res.status(400).json({ error: 'invalid_input', field: 'published' })
+      return
+    }
+    const existing = await prisma.stripTemplate.findUnique({ where: { id: req.params.id } })
+    if (!existing) {
+      res.status(404).json({ error: 'not_found' })
+      return
+    }
+    const edit = readTemplateEdit(body, existing)
+    if ('error' in edit) {
+      res.status(400).json({ error: 'invalid_input', field: edit.error })
+      return
+    }
+    if (Object.keys(edit.data).length === 0 && publish === undefined) {
+      res.status(400).json({ error: 'invalid_input' })
+      return
+    }
+
+    const now = new Date()
+    const publishedAt = publish === false ? null : (existing.publishedAt ?? (publish ? now : null))
+    const next = { ...existing, ...edit.data, publishedAt }
+    if (next.startsAt && next.endsAt && next.startsAt >= next.endsAt) {
+      res.status(400).json({ error: 'invalid_input', field: 'endsAt' })
+      return
+    }
+    // Checked on every edit of a published one too, so it can't be emptied while it's live.
+    const missing = publishedAt ? publishBlockers(next) : []
+    if (missing.length > 0) {
+      res.status(400).json({ error: 'not_publishable', missing })
+      return
+    }
+    if (takesPlace(next, now) && !takesPlace(existing, now)) {
+      // Two admins publishing the last place at once could both pass; the public list takes at
+      // most the cap either way.
+      const inPlace = await prisma.stripTemplate.count({ where: inPlaceWhere(now) })
+      if (inPlace >= MAX_PUBLISHED_TEMPLATES) {
+        res.status(409).json({ error: 'templates_full' })
+        return
+      }
+    }
+
+    const { slots, ...fields } = edit.data
+    const item = await prisma.stripTemplate.update({
+      where: { id: existing.id },
+      data: {
+        ...fields,
+        ...(slots === undefined
+          ? {}
+          : { slots: slots ? (slots as unknown as Prisma.InputJsonValue) : Prisma.DbNull }),
+        ...(publish === undefined ? {} : { publishedAt }),
+        ...(publish && !existing.firstPublishedAt ? { firstPublishedAt: now } : {}),
+      },
+    })
+    logger.info('admin.stripTemplate.updated', {
+      by: req.userId,
+      templateId: item.id,
+      fields: Object.keys(edit.data),
+      ...(publish === undefined ? {} : { published: publish }),
+    })
+    stripTemplateList.changed()
+    res.json({ item: serializeAdminStripTemplate(item) })
+  }),
+)
+
+// ── DELETE /admin/strip-templates/:id ─── a never-published draft, with its files ────
+adminRouter.delete(
+  '/strip-templates/:id',
+  asyncRoute(async (req, res) => {
+    const existing = await prisma.stripTemplate.findUnique({ where: { id: req.params.id } })
+    if (!existing) {
+      res.status(404).json({ error: 'not_found' })
+      return
+    }
+    // The condition is in the delete too: another admin may publish it in between.
+    const { count } = await prisma.stripTemplate.deleteMany({
+      where: { id: existing.id, firstPublishedAt: null },
+    })
+    if (count === 0) {
+      res.status(409).json({ error: 'already_published' })
+      return
+    }
+    if (mediaStorageEnabled) {
+      await deleteImages('media', [existing.artKey, existing.thumbKey])
+    }
+    logger.info('admin.stripTemplate.deleted', { by: req.userId, templateId: existing.id })
+    res.status(204).end()
+  }),
+)
+
+// ── GET /admin/banners ─── landing banners, drafts included, newest first ────────────
+adminRouter.get(
+  '/banners',
+  listRoute(async (query, res) => {
+    const { limit, cursor } = parseListQuery(query, { unbounded: true })
+    const [rows, published] = await Promise.all([
+      prisma.banner.findMany({
+        where: afterCursor(cursor),
+        orderBy: newestFirst,
+        take: limit + 1,
+      }),
+      cursor ? null : prisma.banner.count({ where: inPlaceWhere(new Date()) }),
+    ])
+    const { rows: items, nextCursor } = keysetPage(rows, limit)
+    res.json({
+      items: items.map(serializeAdminBanner),
+      nextCursor,
+      limit,
+      ...(published !== null ? { published, maxPublished: MAX_PUBLISHED_BANNERS } : {}),
+    })
+  }),
+)
+
+adminRouter.get(
+  '/banners/:id',
+  asyncRoute(async (req, res) => {
+    const item = await prisma.banner.findUnique({ where: { id: req.params.id } })
+    if (!item) {
+      res.status(404).json({ error: 'not_found' })
+      return
+    }
+    res.json({ item: serializeAdminBanner(item) })
+  }),
+)
+
+// ── POST /admin/banners ─── an empty draft, which the images are then added to ───────
+adminRouter.post(
+  '/banners',
+  asyncRoute(async (req, res) => {
+    if (!mediaStorageEnabled) {
+      res.status(503).json({ error: 'storage_unavailable' })
+      return
+    }
+    const item = await prisma.banner.create({ data: {} })
+    logger.info('admin.banner.created', { by: req.userId, bannerId: item.id })
+    res.status(201).json({ item: serializeAdminBanner(item) })
+  }),
+)
+
+// ── PUT /admin/banners/:id/images/:slot ─── add or replace one image of a draft ──────
+// A raw WebP the portal has already converted; only its header is read here.
+adminRouter.put(
+  '/banners/:id/images/:slot',
+  express.raw({ type: 'image/webp', limit: BANNER_IMAGE_MAX_BYTES }),
+  asyncRoute(async (req, res) => {
+    if (!mediaStorageEnabled) {
+      res.status(503).json({ error: 'storage_unavailable' })
+      return
+    }
+    const slot = req.params.slot
+    const existing = isBannerSlot(slot)
+      ? await prisma.banner.findUnique({ where: { id: req.params.id } })
+      : null
+    if (!isBannerSlot(slot) || !existing) {
+      res.status(404).json({ error: 'not_found' })
+      return
+    }
+    if (existing.publishedAt) {
+      res.status(409).json({ error: 'published' })
+      return
+    }
+    const bytes: unknown = req.body
+    const size =
+      Buffer.isBuffer(bytes) && sniffImageType(bytes) === 'image/webp'
+        ? await readImageSize(bytes)
+        : null
+    if (!Buffer.isBuffer(bytes) || !size) {
+      res.status(400).json({ error: 'unsupported_type' })
+      return
+    }
+    const { column, width, height } = BANNER_SLOTS[slot]
+    if (size.width !== width || size.height !== height) {
+      res.status(400).json({ error: 'invalid_size' })
+      return
+    }
+
+    const key = bannerKey()
+    let saved = false
+    try {
+      await putImage('media', key, bytes, 'image/webp')
+      // Only if nothing changed since it was read: published meanwhile, or the same image
+      // replaced by another request, whose file would then belong to no row.
+      const { count } = await prisma.banner.updateMany({
+        where: { id: existing.id, publishedAt: null, [column]: existing[column] },
+        data: { [column]: key },
+      })
+      saved = count === 1
+    } finally {
+      if (!saved) await deleteImages('media', [key])
+    }
+    if (!saved) {
+      res.status(409).json({ error: 'conflict' })
+      return
+    }
+    const replaced = existing[column]
+    if (replaced) await deleteImages('media', [replaced])
+
+    const item = await prisma.banner.findUniqueOrThrow({ where: { id: existing.id } })
+    logger.info('admin.banner.imageSaved', { by: req.userId, bannerId: item.id, slot })
+    res.json({ item: serializeAdminBanner(item) })
+  }),
+)
+
+// ── PATCH /admin/banners/:id ─── edit, publish, unpublish ────────────────────────────
+adminRouter.patch(
+  '/banners/:id',
+  asyncRoute(async (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const publish = body.published
+    if (publish !== undefined && typeof publish !== 'boolean') {
+      res.status(400).json({ error: 'invalid_input', field: 'published' })
+      return
+    }
+    const edit = readBannerEdit(body)
+    if ('error' in edit) {
+      res.status(400).json({ error: 'invalid_input', field: edit.error })
+      return
+    }
+    if (Object.keys(edit.data).length === 0 && publish === undefined) {
+      res.status(400).json({ error: 'invalid_input' })
+      return
+    }
+    const existing = await prisma.banner.findUnique({ where: { id: req.params.id } })
+    if (!existing) {
+      res.status(404).json({ error: 'not_found' })
+      return
+    }
+
+    const now = new Date()
+    const publishedAt = publish === false ? null : (existing.publishedAt ?? (publish ? now : null))
+    const next = { ...existing, ...edit.data, publishedAt }
+    if (next.startsAt && next.endsAt && next.startsAt >= next.endsAt) {
+      res.status(400).json({ error: 'invalid_input', field: 'endsAt' })
+      return
+    }
+    // Checked on every edit of a published one too, so it can't be emptied while it's live.
+    const missing = publishedAt ? bannerBlockers(next) : []
+    if (missing.length > 0) {
+      res.status(400).json({ error: 'not_publishable', missing })
+      return
+    }
+    if (takesPlace(next, now) && !takesPlace(existing, now)) {
+      // As for templates: a tie between two admins is settled by the public list's own cap.
+      const inPlace = await prisma.banner.count({ where: inPlaceWhere(now) })
+      if (inPlace >= MAX_PUBLISHED_BANNERS) {
+        res.status(409).json({ error: 'banners_full' })
+        return
+      }
+    }
+
+    const item = await prisma.banner.update({
+      where: { id: existing.id },
+      data: { ...edit.data, ...(publish === undefined ? {} : { publishedAt }) },
+    })
+    logger.info('admin.banner.updated', {
+      by: req.userId,
+      bannerId: item.id,
+      fields: Object.keys(edit.data),
+      ...(publish === undefined ? {} : { published: publish }),
+    })
+    bannerList.changed()
+    res.json({ item: serializeAdminBanner(item) })
+  }),
+)
+
+// ── DELETE /admin/banners/:id ─── an unpublished one, with its files ─────────────────
+// Unlike a template it may have been published before: no session depends on a banner.
+adminRouter.delete(
+  '/banners/:id',
+  asyncRoute(async (req, res) => {
+    const existing = await prisma.banner.findUnique({ where: { id: req.params.id } })
+    if (!existing) {
+      res.status(404).json({ error: 'not_found' })
+      return
+    }
+    const { count } = await prisma.banner.deleteMany({
+      where: { id: existing.id, publishedAt: null },
+    })
+    if (count === 0) {
+      res.status(409).json({ error: 'published' })
+      return
+    }
+    if (mediaStorageEnabled) await deleteImages('media', bannerFiles(existing))
+    logger.info('admin.banner.deleted', { by: req.userId, bannerId: existing.id })
     res.status(204).end()
   }),
 )

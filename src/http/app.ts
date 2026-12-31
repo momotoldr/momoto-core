@@ -13,6 +13,7 @@ import { adminRouter } from './routes/admin.js'
 import { adminMfaRouter } from './routes/adminMfa.js'
 import { authRouter } from './routes/auth.js'
 import { avatarsRouter } from './routes/avatars.js'
+import { bannersRouter } from './routes/banners.js'
 import { feedbackRouter } from './routes/feedback.js'
 import { locationsRouter } from './routes/locations.js'
 import { partnerRouter } from './routes/partner.js'
@@ -22,6 +23,7 @@ import { scrapbooksRouter } from './routes/scrapbooks.js'
 import { statsRouter } from './routes/stats.js'
 import { testimonialsRouter } from './routes/testimonials.js'
 import { stripsRouter } from './routes/strips.js'
+import { stripTemplatesRouter } from './routes/stripTemplates.js'
 
 /** `/readyz` is public, so one database round trip serves everyone for this long. */
 const READINESS_CACHE_MS = 5_000
@@ -110,12 +112,14 @@ export function createApp(): Express {
   app.use('/admin', adminRouter)
   app.use('/auth', authRouter)
   app.use('/avatars', avatarsRouter)
+  app.use('/banners', bannersRouter)
   app.use('/feedback', feedbackRouter)
   app.use('/locations', locationsRouter)
   app.use('/partner', partnerRouter)
   app.use('/stats', statsRouter)
   app.use('/testimonials', testimonialsRouter)
   app.use('/strips', stripsRouter)
+  app.use('/strip-templates', stripTemplatesRouter)
   app.use('/scrapbooks', scrapbooksRouter)
   app.use('/payments', paymentsRouter)
   app.use('/promos', promosRouter)
