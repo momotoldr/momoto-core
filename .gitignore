@@ -9,6 +9,9 @@ dist/
 *.log
 .DS_Store
 
+# Files saved by `npm run dev:local-r2`.
+.local-r2/
+
 # SQLite dev database (Prisma). Migrations under prisma/migrations/ ARE committed.
 *.db
 *.db-journal

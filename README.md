@@ -60,6 +60,7 @@ running on `:3003`, started with the **same** `JWT_SECRET`.
 | Script | Purpose |
 | :--- | :--- |
 | `npm run dev` | Dev server with reload (`tsx watch`). |
+| `npm run dev:local-r2` | The same, with every R2 bucket replaced by files in `.local-r2/`, for working on uploads without touching staging. |
 | `npm run build` | Compile TypeScript to `dist/`. |
 | `npm start` | Run the compiled server (`node dist/index.js`). |
 | `npm run typecheck` | `tsc --noEmit`. |
