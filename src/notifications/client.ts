@@ -36,6 +36,7 @@ type Payload =
         // fields it knows — so core can ship these first.
         bogo: boolean
         bundled: number
+        packs: number
       }
     }
   | {
@@ -213,6 +214,8 @@ export function sendPaymentReceipt(
     bogo: boolean
     /** How many scrapbook bundles priced it: each one scrapbook + 3 of the strips. */
     bundled: number
+    /** How many strip packs priced it: each 3 of the strips the bundles didn't take. */
+    packs: number
     /** The payment method's admin fee, already inside `grossAmount`; 0 for none. */
     adminFee: number
   },

@@ -179,6 +179,16 @@ export interface Env {
   bundleDiscountPercent: number | null
   /** When books go back to list price. */
   bundleEndsAt: Date | null
+  /**
+   * Promo C, the strip pack (New Year 2027, user 2026-12-31): any 3 unpaid strips in one
+   * checkout for `packPriceIdr`, a fixed price rather than a percentage because the offer
+   * *is* the number. Off is total; so is flag on with no price.
+   */
+  packPromoEnabled: boolean
+  /** Three strips together, whole rupiah. No default. */
+  packPriceIdr: number | null
+  /** When the pack price stops applying. Null = no end. */
+  packEndsAt: Date | null
   // ── Inactive-account deletion (docs/PLAN-inactive-accounts.md) ──
   /**
    * Whether the hourly job actually warns and deletes. Off by default: the job then only
@@ -651,6 +661,9 @@ export const env: Env = {
     process.env.BUNDLE_DISCOUNT_PERCENT,
   ),
   bundleEndsAt: optionalDate('BUNDLE_ENDS_AT', process.env.BUNDLE_ENDS_AT),
+  packPromoEnabled: process.env.PACK_PROMO_ENABLED?.trim() === 'true',
+  packPriceIdr: optionalPositiveInt('PACK_PRICE_IDR', process.env.PACK_PRICE_IDR),
+  packEndsAt: optionalDate('PACK_ENDS_AT', process.env.PACK_ENDS_AT),
   inactiveDeleteEnabled: process.env.INACTIVE_DELETE_ENABLED?.trim() === 'true',
   inactiveDeleteDays: positiveInt('INACTIVE_DELETE_DAYS', process.env.INACTIVE_DELETE_DAYS, 90),
   inactiveDeleteSilentDays: positiveInt(
@@ -689,5 +702,19 @@ if (env.inactiveDeleteDays <= 14) {
 if (env.bundlePromoEnabled && env.bundleDiscountPercent === null) {
   logger.warn('promos.bundlePriceUnset', {
     msg: 'BUNDLE_PROMO_ENABLED is on but BUNDLE_DISCOUNT_PERCENT is unset; the bundle stays off.',
+  })
+}
+if (env.packPromoEnabled && env.packPriceIdr === null) {
+  logger.warn('promos.packPriceUnset', {
+    msg: 'PACK_PROMO_ENABLED is on but PACK_PRICE_IDR is unset; the strip pack stays off.',
+  })
+}
+if (
+  env.packPromoEnabled &&
+  env.packPriceIdr !== null &&
+  env.packPriceIdr >= 3 * env.stripPrintPriceIdr
+) {
+  logger.warn('promos.packSavesNothing', {
+    msg: 'PACK_PRICE_IDR is not below 3 strips at list price; the strip pack stays off.',
   })
 }

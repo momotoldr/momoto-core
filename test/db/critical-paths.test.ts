@@ -37,6 +37,9 @@ Object.assign(process.env, {
   STRIP_PRINT_PRICE_IDR: '12999',
   PARTNER_PROMO_ENABLED: 'true',
   BUNDLE_PROMO_ENABLED: 'false',
+  PACK_PROMO_ENABLED: 'true',
+  PACK_PRICE_IDR: '27000',
+  PACK_ENDS_AT: '',
 })
 
 const { prisma } = await import('../../src/db/client.js')
@@ -251,6 +254,37 @@ describe('POST /payments/charge', () => {
     const loser = replies.find((reply) => reply.status === 409)
     assert.equal(loser?.body.error, 'payment_in_progress')
     assert.equal((loser?.body.payment as { orderId: string }).orderId, rows[0]?.orderId)
+  })
+
+  it('charges 3 strips at the pack price and leaves the partner reward unspent', async () => {
+    const user = await makeUser()
+    const token = signAccessToken(user.id)
+    await prisma.promoGrant.create({
+      data: { userId: user.id, kind: 'partner_bogo', reason: 'link' },
+    })
+    const strips = await Promise.all([makeStrip(user.id), makeStrip(user.id), makeStrip(user.id)])
+    const stripIds = strips.map((strip) => strip.id)
+
+    const quote = await request('POST', '/payments/quote', { token, body: { stripIds } })
+    assert.equal(quote.body.grossAmount, 27_000)
+    assert.equal(quote.body.listAmount, 3 * 12_999)
+    assert.equal(quote.body.packs, 1)
+
+    const charge = await request('POST', '/payments/charge', {
+      token,
+      body: { stripIds, method: 'qris' },
+    })
+    assert.equal(charge.status, 201)
+    assert.equal(charge.body.grossAmount, 27_000)
+    assert.equal(charge.body.packs, 1)
+    const row = await prisma.payment.findFirstOrThrow({ where: { userId: user.id } })
+    assert.deepEqual([row.grossAmount, row.packs, row.bogo], [27_000, 1, false])
+
+    assert.equal((await notify(row.orderId, 'settlement', '27000.00')).status, 200)
+    assert.equal(await statusOfOrder(row.orderId), 'paid')
+    assert.equal(await prisma.strip.count({ where: { userId: user.id, paid: true } }), 3)
+    const grant = await prisma.promoGrant.findFirstOrThrow({ where: { userId: user.id } })
+    assert.equal(grant.usedAt, null)
   })
 
   it('answers 502 when Midtrans fails, leaving no order behind', async () => {
