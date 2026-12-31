@@ -320,6 +320,76 @@ model Testimonial {
   @@index([partnerUserId])
 }
 
+/// A strip template uploaded in the portal (docs/PLAN-template-uploads.md). The built-in ones
+/// live in momoto-fe. The art never changes after upload: new art is a new template.
+model StripTemplate {
+  id               String    @id @default(cuid())
+  /// Empty until an admin fills them in; both are needed to publish.
+  nameEn           String    @default("")
+  nameId           String    @default("")
+  /// '4x1' | '2x2', worked out from the art's shape.
+  layout           String
+  /// `TEMPLATE_CATEGORIES` in `lib/stripTemplates.ts`. Null until set.
+  category         String?
+  /// The art's size in px; the strip's aspect comes from these.
+  width            Int
+  height           Int
+  /// Four { x, y, w, h, radius? } as fractions, in reading order. Null until placed.
+  slots            Json?
+  /// Where the date is drawn; both null when the design has no room for one.
+  footerY          Float?
+  footerColor      String?
+  artKey           String
+  thumbKey         String
+  /// Lower comes first in the booth's picker.
+  sortOrder        Int       @default(0)
+  /// Null = draft or unpublished.
+  publishedAt      DateTime?
+  /// Set on the first publish and never cleared: from then on the row can't be deleted,
+  /// because a booth somewhere may still be using it.
+  firstPublishedAt DateTime?
+  /// Optional season. Outside it the template isn't listed.
+  startsAt         DateTime?
+  endsAt           DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([publishedAt])
+  /// The admin list: newest first, keyset-paged (id breaks ties).
+  @@index([createdAt, id])
+}
+
+/// A landing page banner uploaded in the portal (docs/PLAN-template-uploads.md §7). The
+/// built-in ones, promos included, live in momoto-fe.
+model Banner {
+  id          String    @id @default(cuid())
+  /// What the art says, for screen readers. Both are needed to publish.
+  altEn       String    @default("")
+  altId       String    @default("")
+  /// `BANNER_DESTINATIONS` in `lib/banners.ts`. Null = it only announces.
+  destination String?
+  /// English visitors get the Indonesian art.
+  sameArt     Boolean   @default(false)
+  /// The four images; null until uploaded.
+  idWideKey   String?
+  idPhoneKey  String?
+  enWideKey   String?
+  enPhoneKey  String?
+  /// Lower comes first.
+  sortOrder   Int       @default(0)
+  /// Null = draft or unpublished.
+  publishedAt DateTime?
+  /// Optional season. Outside it the banner isn't listed.
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([publishedAt])
+  /// The admin list: newest first, keyset-paged (id breaks ties).
+  @@index([createdAt, id])
+}
+
 /// A photo strip the user saved to their cart.
 ///
 /// The image is the client-composed, **watermarked** strip — the free artifact shown

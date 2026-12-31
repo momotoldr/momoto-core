@@ -244,6 +244,13 @@ export interface R2Config {
    * decision, 2026-10-17), and a missing variable must not quietly put them back.
    */
   scrapbookBucket: string | null
+  /**
+   * **Public** bucket for what admins upload in the portal — strip templates and landing
+   * banners — and the CDN origin it is served from (docs/PLAN-template-uploads.md §2). Set
+   * together or not at all. Null means uploads answer `503 storage_unavailable`, the public
+   * lists are empty and the app shows only its built-in templates and banners.
+   */
+  media: { bucket: string; publicBaseUrl: string } | null
 }
 
 /** Connection to the notification service. */
@@ -442,6 +449,22 @@ function parseR2(): R2Config | null {
     )
   }
 
+  const mediaBucket = process.env.R2_MEDIA_BUCKET?.trim() || null
+  const mediaPublicBaseUrl =
+    process.env.R2_MEDIA_PUBLIC_BASE_URL?.trim().replace(/\/+$/, '') || null
+  // These images are only ever served off the CDN; there is no route that streams it. A
+  // bucket without its origin would accept uploads nobody could see.
+  if (!mediaBucket !== !mediaPublicBaseUrl) {
+    throw new Error('Set R2_MEDIA_BUCKET and R2_MEDIA_PUBLIC_BASE_URL together, or neither.')
+  }
+  // It has a public origin, so sharing one with a private bucket would publish paid files.
+  if (
+    mediaBucket &&
+    [bucket, printBucket || bucket, avatarBucket, scrapbookBucket].includes(mediaBucket)
+  ) {
+    throw new Error('R2_MEDIA_BUCKET must be its own bucket, not one of the other R2 buckets.')
+  }
+
   return {
     endpoint: process.env.R2_ENDPOINT?.trim() || `https://${accountId}.r2.cloudflarestorage.com`,
     accessKeyId: requiredSecret('R2_ACCESS_KEY_ID', process.env.R2_ACCESS_KEY_ID),
@@ -452,6 +475,10 @@ function parseR2(): R2Config | null {
     publicBaseUrl,
     avatarPublicBaseUrl,
     scrapbookBucket,
+    media:
+      mediaBucket && mediaPublicBaseUrl
+        ? { bucket: mediaBucket, publicBaseUrl: mediaPublicBaseUrl }
+        : null,
   }
 }
 
